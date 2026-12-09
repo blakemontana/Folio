@@ -229,6 +229,17 @@ async function openBook(id) {
     catch (e) { meta = null; toast('No se pudo descargar: ' + e.message, 6000); return; }
   }
   if (!meta || !buf) { meta = null; toast('No se encontró el libro'); return; }
+  // En el PC: si el libro es pesado y aún no se aligeró, se aligera ahora, antes de abrirlo.
+  if (!isTouch && !meta.optimized && window.FolioOptimize?.needs(buf.byteLength)) {
+    const bookId = meta.id;
+    const r = await lighten(meta, buf);
+    meta = await DB.get('books', bookId);
+    buf = r.changed ? r.buf : buf;
+    if (!r.changed && r.after > HEAVY * 3) {
+      const what = FolioOptimize.describe(r.report);
+      toast(`No pude aligerar este libro (${fmtBytes(r.after)}${what ? ': ' + what : ''}). Intentaré abrirlo igual; puede tardar.`, 9000);
+    }
+  }
   meta.highlights ||= []; meta.bookmarks ||= [];
 
   showView('reader');
@@ -240,9 +251,12 @@ async function openBook(id) {
 
   try {
     book = ePub(buf);
-    await withTimeout(book.ready, 90000, 'el libro tardó demasiado en abrirse');
+    // Más tiempo cuanto más pesa el libro (1 s por MB, mínimo 90 s).
+    const limit = Math.max(90000, Math.round(buf.byteLength / 1e6) * 1000);
+    $('#loading span').textContent = buf.byteLength > 30e6 ? `Abriendo libro (${fmtBytes(buf.byteLength)})…` : 'Abriendo libro…';
+    await withTimeout(book.ready, limit, 'el libro tardó demasiado en abrirse');
     await buildToc();
-    await withTimeout(createRendition(meta.cfi || undefined), 60000, 'el libro tardó demasiado en mostrarse');
+    await withTimeout(createRendition(meta.cfi || undefined), limit, 'el libro tardó demasiado en mostrarse');
   } catch (err) {
     console.error(err);
     toast('No se pudo abrir este EPUB: ' + (err.message || err), 7000);
@@ -888,6 +902,26 @@ function withTimeout(promise, ms, msg) {
   return Promise.race([promise, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(msg)), ms); })]).finally(() => clearTimeout(t));
 }
 
+// Aligera un libro, lo guarda y, si estaba en Drive, lo marca para volver a subirlo.
+async function lighten(rec0, buf) {
+  const r = await FolioOptimize.optimize(buf, (d, n) => toast(`Aligerando «${rec0.title}» (${fmtBytes(buf.byteLength)}): ${d} de ${n}…`, 120000));
+  const rec = await DB.get('books', rec0.id);
+  if (!rec) return r;
+  if (r.changed) await DB.put('files', r.buf, rec.id);
+  await DB.put('books', { ...rec, size: r.after, optimized: true, cloudOnly: false, updatedAt: Date.now(),
+    ...(r.changed && rec.fileId ? { reupload: true, oldFileIds: [rec.fileId] } : {}) });
+  if (r.changed) {
+    await DB.del('locations', rec.id);
+    toast(`«${rec.title}»: de ${fmtBytes(r.before)} a ${fmtBytes(r.after)}${rec.fileId ? '. Se subirá a Drive la versión liviana.' : ''}`, 7000);
+  } else {
+    const what = FolioOptimize.describe(r.report);
+    toast(`«${rec.title}» no se pudo aligerar${what ? '. Lo más pesado: ' + what : ''}`, 9000);
+    console.warn('Archivos más pesados de', rec.title, r.report);
+  }
+  window.FolioCloud?.schedule(3000);
+  return r;
+}
+
 // En el PC: aligera los libros pesados que ya estaban en la biblioteca y los marca para volver a subirlos.
 let optimizing = false;
 async function optimizeExisting() {
@@ -898,14 +932,7 @@ async function optimizeExisting() {
       if (b.optimized || b.cloudOnly || !FolioOptimize.needs(b.size || 0) || meta?.id === b.id) continue;
       const buf = await DB.get('files', b.id);
       if (!buf) continue;
-      const r = await FolioOptimize.optimize(buf, (d, n) => toast(`Aligerando «${b.title}» (${fmtBytes(buf.byteLength)}): imagen ${d} de ${n}…`, 60000));
-      const rec = await DB.get('books', b.id);
-      if (!rec || meta?.id === b.id) continue;
-      if (r.changed) await DB.put('files', r.buf, b.id);
-      await DB.put('books', { ...rec, size: r.after, optimized: true, updatedAt: Date.now(),
-        ...(r.changed && rec.fileId ? { reupload: true, oldFileIds: [rec.fileId] } : {}) });
-      toast(r.changed ? `«${b.title}»: de ${fmtBytes(r.before)} a ${fmtBytes(r.after)}` : `«${b.title}» no se pudo aligerar (no son imágenes)`, 6000);
-      window.FolioCloud?.schedule(3000);
+      await lighten(b, buf);
     }
   } catch (e) { console.warn('optimizar', e); }
   optimizing = false;
