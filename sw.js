@@ -1,7 +1,7 @@
 /* Service worker: guarda la app para usarla sin conexión. Sube VERSION al cambiar archivos. */
-const VERSION = 'folio-v5';
+const VERSION = 'folio-v6';
 const ASSETS = [
-  './', 'index.html', 'css/app.css', 'js/db.js', 'js/app.js', 'js/discover.js', 'js/cloud.js',
+  './', 'index.html', 'css/app.css', 'js/db.js', 'js/optimize.js', 'js/app.js', 'js/discover.js', 'js/cloud.js',
   'vendor/epub.min.js', 'vendor/jszip.min.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];

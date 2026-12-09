@@ -157,10 +157,16 @@ async function importFiles(files, { quiet = false } = {}) {
 }
 
 async function importFile(file) {
-  const buf = await file.arrayBuffer();
+  let buf = await file.arrayBuffer();
   const id = await hashBuffer(buf, file);
-  if (await DB.get('books', id)) return false;
-  const b = ePub(buf.slice(0));
+  const existing = await DB.get('books', id);
+  if (existing && !existing.cloudOnly) return false;
+  let optimized = false;
+  if (window.FolioOptimize?.needs(buf.byteLength)) {
+    const r = await FolioOptimize.optimize(buf, (d, n) => toast(`Aligerando «${file.name}» (${fmtBytes(buf.byteLength)}): imagen ${d} de ${n}…`, 60000));
+    buf = r.buf; optimized = true;
+  }
+  const b = ePub(buf.slice(0), { replacements: 'none' });
   await b.ready;
   const md = b.packaging.metadata || {};
   let cover = null;
@@ -170,10 +176,14 @@ async function importFile(file) {
   } catch (e) { console.warn('Sin portada', e); }
   b.destroy();
   await DB.put('files', buf, id);
+  if (existing) {   // estaba solo en la nube: ahora también queda en este equipo
+    await DB.put('books', { ...existing, cloudOnly: false, cover: existing.cover || cover });
+    return id;
+  }
   await DB.put('books', {
     id, title: (md.title || file.name.replace(/\.epub$/i, '')).trim(), author: (md.creator || '').trim(),
     language: md.language || '', cover, addedAt: Date.now(), lastOpened: 0,
-    cfi: null, progress: 0, highlights: [], bookmarks: [], size: buf.byteLength, updatedAt: Date.now(),
+    cfi: null, progress: 0, highlights: [], bookmarks: [], size: buf.byteLength, updatedAt: Date.now(), optimized,
   });
   window.FolioCloud?.schedule(3000);
   return id;
@@ -209,6 +219,10 @@ function shrinkImage(blob, maxW) {
 async function openBook(id) {
   meta = await DB.get('books', id);
   let buf = await DB.get('files', id);
+  if (meta && !buf && isTouch && meta.size > HEAVY && !meta.optimized) {
+    toast(`Este libro pesa ${fmtBytes(meta.size)}, demasiado para el celular. Abre Folio una vez en tu PC: lo aligera solo y lo vuelve a subir a Drive.`, 9000);
+    meta = null; return;
+  }
   if (meta && !buf && meta.fileId && window.FolioCloud) {
     toast('Descargando desde tu Drive…', 60000);
     try { buf = await window.FolioCloud.fetchBook(meta); meta = await DB.get('books', id); $('#toast').hidden = true; }
@@ -226,12 +240,12 @@ async function openBook(id) {
 
   try {
     book = ePub(buf);
-    await book.ready;
+    await withTimeout(book.ready, 90000, 'el libro tardó demasiado en abrirse');
     await buildToc();
-    await createRendition(meta.cfi || undefined);
+    await withTimeout(createRendition(meta.cfi || undefined), 60000, 'el libro tardó demasiado en mostrarse');
   } catch (err) {
     console.error(err);
-    toast('No se pudo abrir este EPUB');
+    toast('No se pudo abrir este EPUB: ' + (err.message || err), 7000);
     closeBook();
     return;
   }
@@ -868,6 +882,35 @@ function syncSettingsUI() {
 }
 
 /* ---------- Utilidades ---------- */
+const HEAVY = 40 * 1024 * 1024;   // más que esto no se intenta abrir en el celular sin aligerar
+function withTimeout(promise, ms, msg) {
+  let t;
+  return Promise.race([promise, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(msg)), ms); })]).finally(() => clearTimeout(t));
+}
+
+// En el PC: aligera los libros pesados que ya estaban en la biblioteca y los marca para volver a subirlos.
+let optimizing = false;
+async function optimizeExisting() {
+  if (isTouch || optimizing || !window.FolioOptimize) return;
+  optimizing = true;
+  try {
+    for (const b of await DB.allBooks()) {
+      if (b.optimized || b.cloudOnly || !FolioOptimize.needs(b.size || 0) || meta?.id === b.id) continue;
+      const buf = await DB.get('files', b.id);
+      if (!buf) continue;
+      const r = await FolioOptimize.optimize(buf, (d, n) => toast(`Aligerando «${b.title}» (${fmtBytes(buf.byteLength)}): imagen ${d} de ${n}…`, 60000));
+      const rec = await DB.get('books', b.id);
+      if (!rec || meta?.id === b.id) continue;
+      if (r.changed) await DB.put('files', r.buf, b.id);
+      await DB.put('books', { ...rec, size: r.after, optimized: true, updatedAt: Date.now(),
+        ...(r.changed && rec.fileId ? { reupload: true, oldFileIds: [rec.fileId] } : {}) });
+      toast(r.changed ? `«${b.title}»: de ${fmtBytes(r.before)} a ${fmtBytes(r.after)}` : `«${b.title}» no se pudo aligerar (no son imágenes)`, 6000);
+      window.FolioCloud?.schedule(3000);
+    }
+  } catch (e) { console.warn('optimizar', e); }
+  optimizing = false;
+  if (!$('#library').hidden) renderLibrary();
+}
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function escRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 function fmtBytes(n) { if (!n) return '0 MB'; return n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : (n / 1e6).toFixed(1) + ' MB'; }
@@ -1000,6 +1043,7 @@ async function init() {
   bind();
   if (location.hash === '#leer') history.replaceState(null, '', location.pathname);
   await renderLibrary();
+  setTimeout(optimizeExisting, 4000);
 
   // Abrir EPUB desde "Abrir con…" (escritorio, Chrome/Edge con la app instalada)
   if ('launchQueue' in window) {

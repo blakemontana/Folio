@@ -131,7 +131,7 @@ async function download(fileId) {
 }
 
 /* ---------- Sincronización ---------- */
-const SYNC_FIELDS = ['title', 'author', 'language', 'addedAt', 'lastOpened', 'cfi', 'progress', 'highlights', 'bookmarks', 'size', 'updatedAt', 'fileId', 'coverId'];
+const SYNC_FIELDS = ['title', 'author', 'language', 'addedAt', 'lastOpened', 'cfi', 'progress', 'highlights', 'bookmarks', 'size', 'updatedAt', 'fileId', 'coverId', 'optimized'];
 function pick(o) { const r = {}; for (const k of SYNC_FIELDS) if (o[k] !== undefined) r[k] = o[k]; return r; }
 
 async function sync({ interactive = false } = {}) {
@@ -175,9 +175,12 @@ async function sync({ interactive = false } = {}) {
       }
       // Están en ambos lados: gana el más reciente; los ID de Drive se conservan.
       const lt = L.updatedAt || L.addedAt || 0, rt = R.updatedAt || R.addedAt || 0;
-      const fileIds = { fileId: R.fileId || L.fileId, coverId: R.coverId || L.coverId };
+      const fileIds = { fileId: L.reupload ? null : (R.fileId || L.fileId), coverId: R.coverId || L.coverId };
       if (rt > lt && open?.id !== id) {
-        await DB.put('books', { ...L, ...R, ...fileIds, id, cover: L.cover, cloudOnly: L.cloudOnly });
+        // Si otro equipo subió una versión aligerada, se descarta la copia local pesada.
+        const replaced = R.optimized && !L.optimized && !L.cloudOnly;
+        if (replaced) await DB.del('files', id);
+        await DB.put('books', { ...L, ...R, ...fileIds, id, cover: L.cover, cloudOnly: replaced ? true : L.cloudOnly });
         merged[id] = { ...R, ...fileIds }; changedLocal = true;
       } else {
         merged[id] = { ...pick(L), ...fileIds };
@@ -191,6 +194,7 @@ async function sync({ interactive = false } = {}) {
     for (const [id, b] of toUpload) {
       n++;
       setStatus('busy', `Subiendo libros a Drive: ${n} de ${toUpload.length}…`);
+      if (toUpload.length === 1 || (local[id].size || 0) > 20e6) F.toast(`Subiendo «${b.title}» a Drive…`, 30000);
       const buf = await DB.get('files', id);
       if (!buf) continue;
       const fileId = await upload(new Blob([buf], { type: 'application/epub+zip' }),
@@ -200,7 +204,10 @@ async function sync({ interactive = false } = {}) {
         coverId = await upload(local[id].cover, { name: `portada-${id}.jpg`, parents: [folderId], appProperties: { folioId: id, kind: 'cover' } });
       }
       merged[id] = { ...b, fileId, coverId };
-      await setLocalIds(id, { fileId, coverId });
+      for (const old of local[id].oldFileIds || []) {
+        if (old && old !== fileId) { try { await api(`${API}/files/${old}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }); } catch (e) { console.warn('papelera', e); } }
+      }
+      await setLocalIds(id, { fileId, coverId, reupload: false, oldFileIds: [] });
       // Guarda el avance de la biblioteca cada 5 libros, por si se corta la conexión.
       if (n % 5 === 0) await writeLibrary(folderId, libFile, merged, deleted);
     }
@@ -264,8 +271,25 @@ function schedule(ms = 15000) {
 async function fetchBook(meta) {
   if (!meta.fileId) throw new Error('Este libro aún no está en Drive');
   try { await getToken(false); } catch { await getToken(true); }
-  const blob = await download(meta.fileId);
-  const buf = await blob.arrayBuffer();
+  const res = await api(`${API}/files/${meta.fileId}?alt=media`, {}, true);
+  const total = Number(res.headers.get('Content-Length')) || meta.size || 0;
+  let buf;
+  if (res.body && total) {
+    const reader = res.body.getReader();
+    const out = new Uint8Array(total);
+    let got = 0, lastPct = -1;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (got + value.length > out.length) throw new Error('tamaño inesperado');
+      out.set(value, got); got += value.length;
+      const pct = Math.floor(got / total * 100);
+      if (pct !== lastPct) { lastPct = pct; F.toast(`Descargando desde tu Drive… ${pct}% de ${(total / 1e6).toFixed(1)} MB`, 60000); }
+    }
+    buf = out.buffer.slice(0, got);
+  } else {
+    buf = await (await res.blob()).arrayBuffer();
+  }
   await DB.put('files', buf, meta.id);
   const rec = await DB.get('books', meta.id);
   await DB.put('books', { ...rec, cloudOnly: false });
