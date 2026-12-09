@@ -9,7 +9,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const F = window.Folio;
 
 // ID de cliente OAuth de Google. Si queda vacío, Folio lo pide en la pantalla «Nube».
-const DEFAULT_CLIENT_ID = '';
+const DEFAULT_CLIENT_ID = '390819044512-poikn8s19l03j7alllld7c0sdi19jbkq.apps.googleusercontent.com';
 
 const SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const API = 'https://www.googleapis.com/drive/v3';
