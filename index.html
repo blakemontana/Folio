@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f3a3d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Folio</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+
+<!-- ============ BIBLIOTECA ============ -->
+<section id="library" class="view">
+  <header class="lib-header">
+    <div class="brand">
+      <img src="icons/icon.svg" alt="" width="30" height="30">
+      <h1>Folio</h1>
+    </div>
+    <div class="lib-tools">
+      <input id="libFilter" type="search" placeholder="Buscar en tu biblioteca" aria-label="Buscar en tu biblioteca">
+      <select id="libSort" aria-label="Ordenar">
+        <option value="recent">Recientes</option>
+        <option value="title">Título</option>
+        <option value="author">Autor</option>
+        <option value="progress">Progreso</option>
+      </select>
+      <button id="btnDiscover" class="btn">Descubrir libros gratis</button>
+      <button id="btnFolders" class="btn" title="Carpetas conectadas: Descargas y Calibre">Carpetas</button>
+      <button id="btnCloud" class="icon-btn cloud-btn" title="Nube" aria-label="Nube (Google Drive)" data-state="off">
+        <svg viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 9.5 4.3 4.3 0 0 0 7 18z"/></svg>
+      </button>
+      <button id="btnImport" class="btn primary">+ Añadir EPUB</button>
+      <input id="fileInput" type="file" accept=".epub,application/epub+zip" multiple hidden>
+      <input id="folderInput" type="file" webkitdirectory multiple hidden>
+    </div>
+  </header>
+  <div id="dbBanner" class="banner" hidden>
+    <b>Folio está abierto en otra pestaña o ventana con la versión anterior.</b>
+    Ciérrala (o cierra todas las de Folio) y esta pantalla se cargará sola. Mientras tanto no se puede leer ni importar.
+  </div>
+  <div id="folderBanner" class="banner" hidden>
+    Folio necesita tu permiso de nuevo para revisar tus carpetas conectadas.
+    <button class="btn primary small-btn" data-act="reauth-all">Permitir</button>
+  </div>
+  <div id="cloudSheet" class="folder-sheet" hidden>
+    <div class="folder-head"><h2>Nube · Google Drive</h2><button class="icon-btn" data-cloud="close" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div id="cloudBody"></div>
+  </div>
+  <div id="folderSheet" class="folder-sheet" hidden>
+    <div class="folder-head"><h2>Carpetas conectadas</h2><button class="icon-btn" data-act="close-folders" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <p class="muted small">Folio revisa estas carpetas cuando la abres o vuelves a ella e importa los EPUB nuevos. Solo lee los archivos: nunca los modifica ni los sube a internet.</p>
+    <div id="folderList"></div>
+    <div class="folder-foot"><button class="btn" data-act="import-folder">Importar una carpeta una sola vez…</button></div>
+  </div>
+  <nav class="lib-tabs" role="tablist">
+    <button class="tab active" data-filter="all">Todos</button>
+    <button class="tab" data-filter="reading">Leyendo</button>
+    <button class="tab" data-filter="unread">Sin empezar</button>
+    <button class="tab" data-filter="done">Terminados</button>
+  </nav>
+  <main id="libGrid" class="grid" aria-live="polite"></main>
+  <div id="libEmpty" class="empty" hidden>
+    <div class="empty-art">📚</div>
+    <h2>Tu biblioteca está vacía</h2>
+    <p>Añade archivos <b>.epub</b> desde tu dispositivo. Se guardan solo aquí, sin subirse a ningún servidor.</p>
+    <button class="btn primary big" data-action="import">Añadir EPUB</button>
+    <p class="hint desktop-only">También puedes arrastrar archivos a esta ventana.</p>
+  </div>
+  <div id="dropHint" class="drop-hint" hidden>Suelta tus EPUB aquí</div>
+  <footer class="lib-footer"><span id="storageInfo"></span></footer>
+</section>
+
+<!-- ============ DESCUBRIR ============ -->
+<section id="discover" class="view" hidden>
+  <header class="lib-header">
+    <div class="brand">
+      <button class="icon-btn" id="btnDiscoverBack" aria-label="Volver a la biblioteca"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <h1>Descubrir</h1>
+    </div>
+  </header>
+  <div class="d-wrap">
+    <form id="dqForm" class="d-form">
+      <input id="dqInput" type="search" placeholder="Título o autor (p. ej. Cervantes, Dickens, Bécquer)" autocomplete="off">
+      <select id="dqLang" aria-label="Idioma">
+        <option value="es">Español</option>
+        <option value="en">Inglés</option>
+        <option value="all">Todos los idiomas</option>
+      </select>
+      <button class="btn primary">Buscar</button>
+    </form>
+    <div id="dSources" class="d-sources">
+      <label><input type="checkbox" value="gutenberg" checked> Project Gutenberg</label>
+      <label><input type="checkbox" value="standard" checked> Standard Ebooks</label>
+      <label><input type="checkbox" value="archive" checked> Internet Archive</label>
+      <label><input type="checkbox" value="openlibrary" checked> Open Library</label>
+    </div>
+    <div class="d-suggest muted small">Ideas: <button>Cervantes</button> <button>Pérez Galdós</button> <button>Bécquer</button> <button>Julio Verne</button> <button>Jane Austen</button></div>
+    <details id="dHelper" class="d-helper">
+      <summary>Descarga directa a tu biblioteca: <b id="dHelperState">desactivada</b></summary>
+      <p class="muted small">Pega aquí la dirección de tu «ayudante de descargas» (un pequeño script gratuito en tu cuenta de Google; ver LEEME). Con él, «Descargar» añade el libro a Folio al instante, también en el celular.</p>
+      <input id="helperUrl" class="field" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+      <button class="btn small-btn primary" id="btnHelperSave" type="button">Guardar</button>
+      <button class="btn small-btn" id="btnHelperTest" type="button">Probar</button>
+    </details>
+    <div id="dHint" class="banner" hidden></div>
+    <div id="dResults"></div>
+    <section class="d-more">
+      <h3>Más fuentes legales (se abren en su web)</h3>
+      <a id="lnkBpd" href="https://www.bpdigital.cl/" target="_blank" rel="noopener"><b>Biblioteca Pública Digital (Chile)</b><span>Préstamo gratuito de libros actuales con tu RUT. Se lee con su propia app.</span></a>
+      <a id="lnkWikisource" href="https://es.wikisource.org/" target="_blank" rel="noopener"><b>Wikisource en español</b><span>Clásicos en dominio público. Cada obra tiene un botón para descargar el EPUB.</span></a>
+      <a id="lnkGutenberg" href="https://www.gutenberg.org/" target="_blank" rel="noopener"><b>Project Gutenberg (web)</b><span>El catálogo completo, por si no aparece aquí.</span></a>
+      <p class="muted small">Folio solo busca en fuentes legales: obras de dominio público o con préstamo autorizado.</p>
+    </section>
+  </div>
+</section>
+
+<!-- ============ LECTOR ============ -->
+<section id="reader" class="view" hidden>
+  <div id="readerTop" class="bar top">
+    <button class="icon-btn" id="btnBack" title="Biblioteca (Esc)" aria-label="Volver a la biblioteca">
+      <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+    </button>
+    <div class="bar-title"><span id="bookTitle"></span></div>
+    <button class="icon-btn" id="btnToc" title="Índice (T)" aria-label="Índice">
+      <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+    </button>
+    <button class="icon-btn" id="btnSearch" title="Buscar (/)" aria-label="Buscar en el libro">
+      <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg>
+    </button>
+    <button class="icon-btn" id="btnNotes" title="Notas y marcadores (N)" aria-label="Notas y marcadores">
+      <svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7"/></svg>
+    </button>
+    <button class="icon-btn" id="btnSettings" title="Apariencia (A)" aria-label="Apariencia">
+      <span class="aa">Aa</span>
+    </button>
+    <button class="icon-btn" id="btnBookmark" title="Marcador (B)" aria-label="Poner o quitar marcador">
+      <svg viewBox="0 0 24 24"><path d="M7 3h10v18l-5-4-5 4z"/></svg>
+    </button>
+  </div>
+
+  <div id="ribbon" class="ribbon" hidden></div>
+  <div id="pageHeader" class="page-header"><span id="chapterTitle"></span></div>
+  <div id="viewer"></div>
+  <div id="pageFooter" class="page-footer">
+    <span id="footLeft"></span>
+    <span id="footRight"></span>
+  </div>
+  <div id="loading" class="loading" hidden><div class="spinner"></div><span>Abriendo libro…</span></div>
+
+  <div id="readerBottom" class="bar bottom">
+    <span id="barChapter" class="muted small"></span>
+    <div class="slider-row">
+      <input id="progressSlider" type="range" min="0" max="1000" value="0" aria-label="Ir a posición">
+      <span id="barPercent" class="small">0%</span>
+    </div>
+    <span id="barLoc" class="muted small"></span>
+  </div>
+
+  <!-- Panel lateral: índice / búsqueda / notas -->
+  <aside id="drawer" class="drawer" hidden>
+    <div class="drawer-head">
+      <h2 id="drawerTitle"></h2>
+      <button class="icon-btn" data-close="drawer" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </div>
+    <div id="panelToc" class="panel"></div>
+    <div id="panelSearch" class="panel">
+      <form id="searchForm" class="search-form">
+        <input id="searchInput" type="search" placeholder="Palabra o frase" autocomplete="off">
+        <button class="btn primary">Buscar</button>
+      </form>
+      <div id="searchStatus" class="muted small"></div>
+      <ol id="searchResults" class="list"></ol>
+    </div>
+    <div id="panelNotes" class="panel">
+      <div class="seg" role="tablist">
+        <button class="seg-btn active" data-notes="all">Todo</button>
+        <button class="seg-btn" data-notes="highlight">Subrayados</button>
+        <button class="seg-btn" data-notes="note">Notas</button>
+        <button class="seg-btn" data-notes="bookmark">Marcadores</button>
+      </div>
+      <ol id="notesList" class="list"></ol>
+      <div class="drawer-foot"><button id="btnExportNotes" class="btn">Exportar notas (.md)</button></div>
+    </div>
+  </aside>
+
+  <!-- Apariencia -->
+  <div id="settings" class="sheet" hidden>
+    <div class="sheet-row">
+      <label>Tema</label>
+      <div class="themes">
+        <button class="theme-sw" data-theme="light" title="Claro">Aa</button>
+        <button class="theme-sw" data-theme="sepia" title="Sepia">Aa</button>
+        <button class="theme-sw" data-theme="sage" title="Salvia">Aa</button>
+        <button class="theme-sw" data-theme="dark" title="Oscuro">Aa</button>
+        <button class="theme-sw" data-theme="black" title="Negro">Aa</button>
+      </div>
+    </div>
+    <div class="sheet-row">
+      <label>Tamaño</label>
+      <div class="stepper">
+        <button data-step="fontSize" data-dir="-1" aria-label="Letra más pequeña"><small>A</small></button>
+        <span id="valFontSize">100%</span>
+        <button data-step="fontSize" data-dir="1" aria-label="Letra más grande"><big>A</big></button>
+      </div>
+    </div>
+    <div class="sheet-row">
+      <label for="selFont">Fuente</label>
+      <select id="selFont">
+        <option value="original">Original del libro</option>
+        <option value="serif">Serif clásica</option>
+        <option value="book">Serif de libro</option>
+        <option value="sans">Sans</option>
+        <option value="legible">Alta legibilidad</option>
+      </select>
+    </div>
+    <div class="sheet-row">
+      <label>Interlineado</label>
+      <div class="chips" data-setting="lineHeight">
+        <button data-val="1.3">Compacto</button><button data-val="1.55">Normal</button><button data-val="1.85">Amplio</button>
+      </div>
+    </div>
+    <div class="sheet-row">
+      <label>Márgenes</label>
+      <div class="chips" data-setting="margin">
+        <button data-val="small">Estrechos</button><button data-val="medium">Normales</button><button data-val="large">Anchos</button>
+      </div>
+    </div>
+    <div class="sheet-row">
+      <label>Alineación</label>
+      <div class="chips" data-setting="align">
+        <button data-val="original">Original</button><button data-val="left">Izquierda</button><button data-val="justify">Justificado</button>
+      </div>
+    </div>
+    <div class="sheet-row">
+      <label>Lectura</label>
+      <div class="chips" data-setting="flow">
+        <button data-val="paginated">Páginas</button><button data-val="scrolled">Desplazamiento</button>
+      </div>
+    </div>
+    <div class="sheet-row">
+      <label>Columnas</label>
+      <div class="chips" data-setting="spread">
+        <button data-val="auto">Automático</button><button data-val="none">Una</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Menú de selección -->
+  <div id="selMenu" class="sel-menu" hidden>
+    <div class="sel-colors">
+      <button data-color="yellow" aria-label="Subrayar amarillo"></button>
+      <button data-color="blue" aria-label="Subrayar azul"></button>
+      <button data-color="pink" aria-label="Subrayar rosa"></button>
+      <button data-color="green" aria-label="Subrayar verde"></button>
+    </div>
+    <div class="sel-actions">
+      <button data-act="note">Nota</button>
+      <button data-act="copy">Copiar</button>
+      <button data-act="define">Definir</button>
+      <button data-act="search">Buscar</button>
+      <button data-act="remove" hidden>Quitar</button>
+    </div>
+  </div>
+</section>
+
+<!-- Diálogo de nota -->
+<dialog id="noteDialog" class="dialog">
+  <form method="dialog">
+    <blockquote id="noteQuote"></blockquote>
+    <textarea id="noteText" rows="5" placeholder="Escribe tu nota…"></textarea>
+    <div class="dialog-actions">
+      <button value="delete" class="btn danger" id="noteDelete">Eliminar subrayado</button>
+      <span class="spacer"></span>
+      <button value="cancel" class="btn">Cancelar</button>
+      <button value="save" class="btn primary">Guardar</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Diálogo de confirmación / info -->
+<dialog id="confirmDialog" class="dialog small">
+  <form method="dialog">
+    <p id="confirmText"></p>
+    <div class="dialog-actions">
+      <span class="spacer"></span>
+      <button value="cancel" class="btn">Cancelar</button>
+      <button value="ok" class="btn danger" id="confirmOk">Eliminar</button>
+    </div>
+  </form>
+</dialog>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="vendor/jszip.min.js"></script>
+<script src="vendor/epub.min.js"></script>
+<script src="js/db.js"></script>
+<script src="js/app.js"></script>
+<script src="js/discover.js"></script>
+<script src="js/cloud.js"></script>
+</body>
+</html>
