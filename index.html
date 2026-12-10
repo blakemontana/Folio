@@ -150,6 +150,14 @@
     <span id="footLeft"></span>
     <span id="footRight"></span>
   </div>
+  <div id="navPills" class="nav-pills" hidden>
+    <button id="btnJumpBack" class="nav-pill" title="Volver a la posición anterior (R)" hidden>
+      <svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/></svg><span id="lblBack">Volver</span>
+    </button>
+    <button id="btnFurthest" class="nav-pill" title="Ir al punto de lectura más avanzado (U)" hidden>
+      <span id="lblFurthest">Lo más avanzado</span><svg viewBox="0 0 24 24"><path d="M5 6l6 6-6 6"/><path d="M13 6l6 6-6 6"/></svg>
+    </button>
+  </div>
   <div id="loading" class="loading" hidden><div class="spinner"></div><span>Abriendo libro…</span></div>
 
   <div id="readerBottom" class="bar bottom">
@@ -246,6 +254,12 @@
       <label>Columnas</label>
       <div class="chips" data-setting="spread">
         <button data-val="auto">Automático</button><button data-val="none">Una</button>
+      </div>
+    </div>
+    <div class="sheet-row">
+      <label>Avance</label>
+      <div class="chips" data-setting="progress">
+        <button data-val="pages">Páginas</button><button data-val="percent">Porcentaje</button><button data-val="both">Ambos</button>
       </div>
     </div>
   </div>

@@ -131,7 +131,7 @@ async function download(fileId) {
 }
 
 /* ---------- Sincronización ---------- */
-const SYNC_FIELDS = ['title', 'author', 'language', 'addedAt', 'lastOpened', 'cfi', 'progress', 'highlights', 'bookmarks', 'size', 'updatedAt', 'fileId', 'coverId', 'optimized'];
+const SYNC_FIELDS = ['title', 'author', 'language', 'addedAt', 'lastOpened', 'cfi', 'progress', 'highlights', 'bookmarks', 'size', 'updatedAt', 'fileId', 'coverId', 'optimized', 'furthestCfi', 'furthestProgress'];
 function pick(o) { const r = {}; for (const k of SYNC_FIELDS) if (o[k] !== undefined) r[k] = o[k]; return r; }
 
 async function sync({ interactive = false } = {}) {
