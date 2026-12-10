@@ -43,6 +43,9 @@ let activeHighlightId = null;
 let uiVisible = false;
 let pageTimes = [];           // segundos por página (para estimar tiempo restante)
 let lastTurnAt = 0;
+let jumping = false;          // la próxima reubicación viene de un salto (índice, enlace, búsqueda…)
+let prevLocIdx = null;        // posición (location) de la pantalla anterior
+let turnsSinceJump = 99;      // pasos de página desde el último salto (para mostrar "Volver")
 let searchToken = 0;
 let saveTimer = null;
 let swipedAt = 0, markClickedAt = 0;
@@ -284,6 +287,7 @@ async function createRendition(target) {
   });
   rendition.hooks.content.register(onContent);
   rendition.on('relocated', onRelocated);
+  jumping = false; prevLocIdx = null;
   rendition.on('selected', onSelected);
   rendition.themes.fontSize(settings.fontSize + '%');
   await rendition.display(target);
@@ -292,6 +296,7 @@ async function createRendition(target) {
 
 function onContent(contents) {
   injectStyle(contents);
+  contents.on?.('linkClicked', () => markJump());   // enlaces dentro del texto (glosario, notas…)
   const doc = contents.document;
   const frame = doc.defaultView.frameElement;
   let touchStart = null;
@@ -439,9 +444,24 @@ function onRelocated(loc) {
   }
   lastTurnAt = now;
 
+  const prevCfi = meta.cfi;
   meta.cfi = loc.start.cfi;
+  const idx = book.locations.length() ? book.locations.locationFromCfi(loc.start.cfi) : null;
+  let wasJump = jumping;
+  jumping = false;
+  // Un salto grande que no pasó por markJump (p. ej. un enlace raro) también cuenta como salto.
+  if (!wasJump && idx != null && prevLocIdx != null && Math.abs(idx - prevLocIdx) > 6) {
+    wasJump = true;
+    if (prevCfi && prevCfi !== loc.start.cfi) meta.backCfi = prevCfi;
+  }
+  if (idx != null) prevLocIdx = idx;
+  turnsSinceJump = wasJump ? 0 : turnsSinceJump + 1;
   if (book.locations.length()) {
     meta.progress = loc.atEnd ? 1 : book.locations.percentageFromCfi(loc.start.cfi);
+    // El punto más avanzado solo sube leyendo de corrido, no al saltar al glosario o al final.
+    if (!wasJump && meta.progress > (meta.furthestProgress ?? -1)) {
+      meta.furthestProgress = meta.progress; meta.furthestCfi = loc.start.cfi;
+    }
   }
   saveMeta();
   updateReaderInfo();
@@ -482,6 +502,53 @@ function updateReaderInfo() {
     $('#barLoc').textContent = 'Calculando posiciones…';
   }
   markCurrentToc();
+  updateNavPills();
+}
+
+/* ---------- Volver (tipo "Return" del control remoto) e ir a lo más avanzado ---------- */
+function markJump() {
+  const cfi = currentLocation?.start?.cfi;
+  if (cfi && meta) meta.backCfi = cfi;
+  jumping = true;
+}
+function jumpTo(target) {
+  if (!rendition || !target) return Promise.resolve();
+  markJump();
+  return rendition.display(target);
+}
+function goBack() {
+  if (!meta?.backCfi || !rendition) return;
+  const target = meta.backCfi;
+  meta.backCfi = currentLocation?.start?.cfi || null;   // pulsarlo de nuevo te devuelve acá
+  jumping = true;
+  hideSelMenu();
+  rendition.display(target);
+}
+function goFurthest() {
+  if (!meta?.furthestCfi) return;
+  hideSelMenu();
+  jumpTo(meta.furthestCfi);
+}
+function pageLabel(cfi) {
+  const p = bookPage(cfi);
+  return p ? `pág. ${p.page}` : '';
+}
+function updateNavPills() {
+  const loc = currentLocation;
+  if (!loc || !meta) return;
+  const show = uiVisible || turnsSinceJump < 12;
+  const canBack = !!meta.backCfi && meta.backCfi !== loc.start.cfi;
+  const behind = meta.furthestCfi && meta.furthestProgress != null && book.locations.length() &&
+    Math.abs(book.locations.locationFromCfi(meta.furthestCfi) - book.locations.locationFromCfi(loc.start.cfi)) > 2;
+  const near = (a, b) => Math.abs(book.locations.locationFromCfi(a) - book.locations.locationFromCfi(b)) <= 2;
+  // Si "Volver" ya lleva al mismo punto que "Lo más avanzado", basta con un botón.
+  const dupe = canBack && behind && near(meta.backCfi, meta.furthestCfi);
+  const back = $('#btnJumpBack'), far = $('#btnFurthest');
+  back.hidden = !canBack;
+  far.hidden = !behind || dupe;
+  if (canBack) $('#lblBack').textContent = `Volver${pageLabel(meta.backCfi) ? ' a ' + pageLabel(meta.backCfi) : ''}`;
+  if (behind && !dupe) $('#lblFurthest').textContent = `Lo más avanzado${pageLabel(meta.furthestCfi) ? ' (' + pageLabel(meta.furthestCfi) + ')' : ''}`;
+  $('#navPills').hidden = !show || (!canBack && !behind);
 }
 
 async function loadLocations() {
@@ -495,7 +562,11 @@ async function loadLocations() {
     DB.put('locations', book.locations.save(), forId);
   }
   if (!book || meta?.id !== forId) return;
-  if (currentLocation) meta.progress = currentLocation.atEnd ? 1 : book.locations.percentageFromCfi(currentLocation.start.cfi);
+  if (currentLocation) {
+    meta.progress = currentLocation.atEnd ? 1 : book.locations.percentageFromCfi(currentLocation.start.cfi);
+    prevLocIdx = book.locations.locationFromCfi(currentLocation.start.cfi);
+  }
+  if (meta.furthestProgress == null && meta.cfi) { meta.furthestProgress = meta.progress || 0; meta.furthestCfi = meta.cfi; }
   updateReaderInfo();
   saveMeta();
 }
@@ -516,7 +587,7 @@ function onSlider(final) {
   if (pg && !final) $('#barLoc').textContent = `Página ${pg.page} de ${pg.total}`;
   if (!final || !book.locations.length()) return;
   sliderDragging = false;
-  rendition.display(book.locations.cfiFromPercentage(v));
+  jumpTo(book.locations.cfiFromPercentage(v));
 }
 
 /* ---------- Índice ---------- */
@@ -555,7 +626,7 @@ async function buildToc() {
   ol.addEventListener('click', e => {
     const a = e.target.closest('a[data-i]');
     if (!a) return;
-    rendition.display(tocFlat[+a.dataset.i].href);
+    jumpTo(tocFlat[+a.dataset.i].href);
     closeDrawer(); setUI(false);
   });
   $('#panelToc').innerHTML = '';
@@ -607,7 +678,7 @@ function highlightExcerpt(text, q) {
 }
 
 function goToSearchResult(cfi) {
-  rendition.display(cfi).then(() => {
+  jumpTo(cfi).then(() => {
     try {
       rendition.annotations.add('highlight', cfi, {}, null, 'folio-search', { fill: '#ff9f1c', 'fill-opacity': '0.45' });
       setTimeout(() => rendition?.annotations.remove(cfi, 'highlight'), 2500);
@@ -848,6 +919,7 @@ function exportNotes() {
 function setUI(show) {
   uiVisible = show;
   $('#reader').classList.toggle('ui', show);
+  updateNavPills();
   if (!show) { $('#settings').hidden = true; }
 }
 
@@ -879,6 +951,7 @@ function closeBook() {
   try { rendition?.destroy(); } catch {}
   try { book?.destroy(); } catch {}
   rendition = null; book = null; meta = null; currentLocation = null; pageTimes = []; lastTurnAt = 0;
+  $('#navPills').hidden = true; turnsSinceJump = 99; prevLocIdx = null; jumping = false;
   $('#viewer').innerHTML = '';
   $('#searchResults').innerHTML = ''; $('#searchStatus').textContent = ''; $('#searchInput').value = '';
   closeOverlays();
@@ -904,6 +977,8 @@ function onKey(e) {
     case 'n': case 'N': openDrawer('notes'); break;
     case '/': openDrawer('search'); e.preventDefault?.(); break;
     case 'b': case 'B': toggleBookmark(); break;
+    case 'r': case 'R': case 'Backspace': goBack(); break;
+    case 'u': case 'U': goFurthest(); break;
     case 'a': case 'A': setUI(true); $('#settings').hidden = !$('#settings').hidden; break;
     case '+': case '=': stepFont(1); break;
     case '-': stepFont(-1); break;
@@ -1054,10 +1129,12 @@ function bind() {
   $('#notesList').onclick = e => {
     const it = e.target.closest('[data-cfi]');
     if (!it) return;
-    rendition.display(it.dataset.cfi);
+    jumpTo(it.dataset.cfi);
     if (innerWidth < 700) closeDrawer();
   };
   $('#btnExportNotes').onclick = exportNotes;
+  $('#btnJumpBack').onclick = goBack;
+  $('#btnFurthest').onclick = goFurthest;
 
   // Menú de selección
   $('#selMenu').addEventListener('mousedown', e => e.preventDefault());
