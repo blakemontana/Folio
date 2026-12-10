@@ -10,6 +10,7 @@ const isTouch = matchMedia('(hover: none)').matches;
 const DEFAULTS = {
   theme: 'light', fontSize: 100, font: 'original', lineHeight: '1.55',
   margin: 'medium', align: 'original', flow: 'paginated', spread: 'auto',
+  progress: 'pages',   // indicador de avance: 'pages' | 'percent' | 'both'
 };
 let settings = { ...DEFAULTS, ...safeJSON(localStorage.getItem('folio.settings')) };
 function saveSettings() { localStorage.setItem('folio.settings', JSON.stringify(settings)); }
@@ -410,6 +411,25 @@ async function rebuildRendition() {
 }
 
 /* ---------- Posición y progreso ---------- */
+// Las "locations" de epub.js se generan cada LOC_CHARS caracteres. Una página de libro impreso
+// (bolsillo) tiene ~PAGE_CHARS caracteres, así que la página se deduce de la posición y no
+// cambia con el tamaño de letra, los márgenes ni la pantalla.
+const LOC_CHARS = 1200;
+const PAGE_CHARS = 1800;
+function bookPage(cfi) {
+  const n = book?.locations.length();
+  if (!n || !cfi) return null;
+  const total = Math.max(1, Math.ceil(n * LOC_CHARS / PAGE_CHARS));
+  const loc = Math.max(0, book.locations.locationFromCfi(cfi));
+  return { page: Math.min(total, Math.floor(loc * LOC_CHARS / PAGE_CHARS) + 1), total };
+}
+function pageAtPercent(v) {
+  const n = book?.locations.length();
+  if (!n) return null;
+  const total = Math.max(1, Math.ceil(n * LOC_CHARS / PAGE_CHARS));
+  return { page: Math.min(total, Math.floor(v * total) + 1), total };
+}
+
 function onRelocated(loc) {
   currentLocation = loc;
   const now = Date.now();
@@ -444,14 +464,19 @@ function updateReaderInfo() {
   if (leftInChapter != null && settings.flow !== 'scrolled') {
     const avg = pageTimes.length >= 3 ? pageTimes.reduce((a, b) => a + b) / pageTimes.length : null;
     if (avg && leftInChapter > 0) left = `${fmtMinutes(avg * leftInChapter)} para terminar el capítulo`;
-    else left = leftInChapter === 0 ? 'Última página del capítulo' : `${leftInChapter} pág. restantes en el capítulo`;
+    else if (leftInChapter === 0) left = 'Última pantalla del capítulo';
+    else left = `${leftInChapter} ${settings.progress === 'percent' ? 'pág.' : (leftInChapter === 1 ? 'pantalla' : 'pantallas')} restantes en el capítulo`;
   }
   $('#footLeft').textContent = left;
-  $('#footRight').textContent = pct == null ? 'Calculando…' : `${pct}%`;
+  const pg = hasLocs ? (loc.atEnd ? pageAtPercent(1) : bookPage(loc.start.cfi)) : null;
+  const mode = settings.progress;
+  $('#footRight').textContent = pct == null ? 'Calculando…'
+    : mode === 'percent' ? `${pct}%`
+    : mode === 'both' ? `Pág. ${pg.page} de ${pg.total} · ${pct}%`
+    : `Página ${pg.page} de ${pg.total}`;
   $('#barPercent').textContent = pct == null ? '…' : `${pct}%`;
   if (hasLocs) {
-    const locNum = book.locations.locationFromCfi(loc.start.cfi);
-    $('#barLoc').textContent = `Posición ${locNum + 1} de ${book.locations.length()}`;
+    $('#barLoc').textContent = `Página ${pg.page} de ${pg.total}`;
     if (!sliderDragging) $('#progressSlider').value = Math.round((meta.progress || 0) * 1000);
   } else {
     $('#barLoc').textContent = 'Calculando posiciones…';
@@ -465,7 +490,7 @@ async function loadLocations() {
   if (cached) {
     book.locations.load(cached);
   } else {
-    await book.locations.generate(1200);
+    await book.locations.generate(LOC_CHARS);
     if (!book || meta?.id !== forId) return;
     DB.put('locations', book.locations.save(), forId);
   }
@@ -487,6 +512,8 @@ let sliderDragging = false;
 function onSlider(final) {
   const v = $('#progressSlider').value / 1000;
   $('#barPercent').textContent = Math.round(v * 100) + '%';
+  const pg = pageAtPercent(v);
+  if (pg && !final) $('#barLoc').textContent = `Página ${pg.page} de ${pg.total}`;
   if (!final || !book.locations.length()) return;
   sliderDragging = false;
   rendition.display(book.locations.cfiFromPercentage(v));
@@ -782,7 +809,11 @@ function renderNotes() {
     return;
   }
   list.innerHTML = items.map(i => {
-    const pct = book?.locations.length() ? Math.round(book.locations.percentageFromCfi(i.cfi) * 100) + '%' : '';
+    let pct = '';
+    if (book?.locations.length()) {
+      const p = bookPage(i.cfi);
+      pct = settings.progress === 'percent' ? Math.round(book.locations.percentageFromCfi(i.cfi) * 100) + '%' : `Pág. ${p.page}`;
+    }
     if (i.kind === 'bookmark') {
       return `<li><div class="item" data-cfi="${esc(i.cfi)}"><div class="where"><span>🔖 ${esc(i.chapter || 'Marcador')}</span><span>${pct}</span></div><div class="excerpt">${esc(i.snippet || '')}</div></div></li>`;
     }
@@ -1046,6 +1077,7 @@ function bind() {
       if (!btn) return;
       const key = group.dataset.setting;
       settings[key] = btn.dataset.val; saveSettings();
+      if (key === 'progress') { syncSettingsUI(); updateReaderInfo(); if (meta) renderNotes(); return; }
       applyReaderSettings({ recreate: key === 'flow' || key === 'spread' });
     };
   });
