@@ -566,7 +566,16 @@ async function loadLocations() {
     meta.progress = currentLocation.atEnd ? 1 : book.locations.percentageFromCfi(currentLocation.start.cfi);
     prevLocIdx = book.locations.locationFromCfi(currentLocation.start.cfi);
   }
-  if (meta.furthestProgress == null && meta.cfi) { meta.furthestProgress = meta.progress || 0; meta.furthestCfi = meta.cfi; }
+  if (meta.furthestProgress == null) {
+    // Libros leídos antes de que existiera "Lo más avanzado": se estima con lo más lejano entre
+    // la posición guardada, los marcadores y los subrayados.
+    const cands = [meta.cfi, ...(meta.bookmarks || []).map(b => b.cfi), ...(meta.highlights || []).map(h => h.cfi)].filter(Boolean);
+    let best = null, bestP = -1;
+    for (const c of cands) {
+      try { const p = book.locations.percentageFromCfi(c); if (p > bestP) { bestP = p; best = c; } } catch { /* CFI inválido */ }
+    }
+    if (best) { meta.furthestProgress = bestP; meta.furthestCfi = best; }
+  }
   updateReaderInfo();
   saveMeta();
 }
@@ -1049,6 +1058,15 @@ function escRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 function fmtBytes(n) { if (!n) return '0 MB'; return n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : (n / 1e6).toFixed(1) + ' MB'; }
 function fmtMinutes(sec) { const m = Math.round(sec / 60); return m < 1 ? 'Menos de 1 min' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; }
 
+function showUpdateBanner() {
+  if ($('#updateBanner')) return;
+  const b = document.createElement('button');
+  b.id = 'updateBanner'; b.className = 'update-banner';
+  b.textContent = 'Hay una versión nueva de Folio · Toca para actualizar';
+  b.onclick = () => { saveMeta(); setTimeout(() => location.reload(), 500); };
+  document.body.appendChild(b);
+}
+
 let toastTimer;
 function toast(msg, ms = 2400) {
   const t = $('#toast');
@@ -1190,7 +1208,16 @@ async function init() {
     });
   }
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js').catch(err => console.warn('SW', err));
+    navigator.serviceWorker.register('sw.js').then(reg => {
+      // La app instalada puede quedar abierta días: busca versión nueva al volver a ella.
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    }).catch(err => console.warn('SW', err));
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController) return;   // primera instalación, nada que recargar
+      if ($('#reader').hidden) location.reload();
+      else showUpdateBanner();
+    });
   }
 }
 
