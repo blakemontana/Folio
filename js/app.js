@@ -288,6 +288,7 @@ async function createRendition(target) {
   rendition.hooks.content.register(onContent);
   rendition.on('relocated', onRelocated);
   jumping = false; prevLocIdx = null;
+  turnsSinceJump = -1;   // al abrir, muestra "Lo más avanzado" si otro equipo llegó más lejos
   rendition.on('selected', onSelected);
   rendition.themes.fontSize(settings.fontSize + '%');
   await rendition.display(target);
@@ -528,6 +529,43 @@ function goFurthest() {
   if (!meta?.furthestCfi) return;
   hideSelMenu();
   jumpTo(meta.furthestCfi);
+}
+function cfiForPage(page) {
+  const n = book?.locations.length();
+  if (!n) return null;
+  const idx = Math.max(0, Math.min(n - 1, Math.ceil((page - 1) * PAGE_CHARS / LOC_CHARS)));
+  return book.locations.cfiFromLocation(idx);
+}
+function openGoto() {
+  if (!rendition || !meta) return;
+  hideSelMenu(); closeDrawer?.(); $('#settings').hidden = true;
+  const dlg = $('#gotoDialog');
+  const hasLocs = book.locations.length() > 0;
+  const cur = hasLocs && currentLocation ? bookPage(currentLocation.start.cfi) : null;
+  const total = hasLocs ? Math.max(1, Math.ceil(book.locations.length() * LOC_CHARS / PAGE_CHARS)) : null;
+  const inp = $('#gotoPage');
+  inp.disabled = $('#gotoPageGo').disabled = !hasLocs;
+  inp.max = total || ''; inp.value = cur ? cur.page : '';
+  $('#gotoTotal').textContent = hasLocs ? `de ${total}` : '(calculando páginas…)';
+  const far = $('#gotoFurthest');
+  far.disabled = !meta.furthestCfi;
+  far.textContent = 'Posición leída más avanzada' + (meta.furthestCfi && pageLabel(meta.furthestCfi) ? ` (${pageLabel(meta.furthestCfi)})` : '');
+  const back = $('#gotoBack');
+  back.hidden = !meta.backCfi || meta.backCfi === currentLocation?.start?.cfi;
+  back.textContent = 'Volver' + (meta.backCfi && pageLabel(meta.backCfi) ? ` a ${pageLabel(meta.backCfi)}` : ' a la posición anterior');
+  dlg.returnValue = '';
+  dlg.onclose = () => {
+    const v = dlg.returnValue;
+    if (v === 'page') {
+      const p = Math.round(+inp.value);
+      if (p >= 1 && total) jumpTo(cfiForPage(Math.min(p, total)));
+    } else if (v === 'furthest') goFurthest();
+    else if (v === 'back') goBack();
+    else if (v === 'cover') jumpTo(book.spine.get(0)?.href);
+    else if (v === 'toc') openDrawer('toc');
+  };
+  dlg.showModal();
+  if (!inp.disabled) { inp.focus(); inp.select(); }
 }
 function pageLabel(cfi) {
   const p = bookPage(cfi);
@@ -977,7 +1015,7 @@ function showView(name) {
 function onKey(e) {
   if (!rendition || $('#reader').hidden) return;
   if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
-  if ($('#noteDialog').open || $('#confirmDialog').open) return;
+  if ($('#noteDialog').open || $('#confirmDialog').open || $('#gotoDialog').open) return;
   switch (e.key) {
     case 'ArrowRight': case 'PageDown': case ' ': next(); e.preventDefault?.(); break;
     case 'ArrowLeft': case 'PageUp': prev(); e.preventDefault?.(); break;
@@ -988,6 +1026,7 @@ function onKey(e) {
     case 'b': case 'B': toggleBookmark(); break;
     case 'r': case 'R': case 'Backspace': goBack(); break;
     case 'u': case 'U': goFurthest(); break;
+    case 'g': case 'G': openGoto(); e.preventDefault?.(); break;
     case 'a': case 'A': setUI(true); $('#settings').hidden = !$('#settings').hidden; break;
     case '+': case '=': stepFont(1); break;
     case '-': stepFont(-1); break;
@@ -1114,6 +1153,9 @@ function bind() {
   // Lector: barras
   $('#btnBack').onclick = () => history.back();
   $('#btnToc').onclick = () => openDrawer('toc');
+  $('#btnGoto').onclick = openGoto;
+  $('#btnGotoFoot').onclick = e => { e.stopPropagation(); openGoto(); };
+  $('#gotoPage').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#gotoDialog').close('page'); } });
   $('#btnSearch').onclick = () => openDrawer('search');
   $('#btnNotes').onclick = () => openDrawer('notes');
   $('#btnSettings').onclick = () => { $('#settings').hidden = !$('#settings').hidden; closeDrawer(); };
@@ -1122,7 +1164,7 @@ function bind() {
 
   // Clic en los márgenes (fuera del iframe)
   $('#reader').addEventListener('click', e => {
-    if (e.target.closest('.bar, .drawer, .sheet, .sel-menu, dialog')) return;
+    if (e.target.closest('.bar, .drawer, .sheet, .sel-menu, dialog, .goto-foot')) return;
     if (e.target.id === 'reader' || e.target.id === 'viewer' || e.target.closest('.page-header, .page-footer') || e.target.classList.contains('epub-container')) {
       handleTap(e.clientX);
     }

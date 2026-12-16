@@ -126,6 +126,7 @@
       <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
     </button>
     <div class="bar-title"><span id="bookTitle"></span></div>
+    <button class="btn goto-top" id="btnGoto" title="Ir a… (G)" aria-label="Ir a una página, portada, índice o lo más avanzado">Ir a</button>
     <button class="icon-btn" id="btnToc" title="Índice (T)" aria-label="Índice">
       <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
     </button>
@@ -148,6 +149,7 @@
   <div id="viewer"></div>
   <div id="pageFooter" class="page-footer">
     <span id="footLeft"></span>
+    <button id="btnGotoFoot" class="goto-foot" type="button" title="Ir a… (G)">Ir a…</button>
     <span id="footRight"></span>
   </div>
   <div id="navPills" class="nav-pills" hidden>
@@ -293,6 +295,25 @@
       <button value="cancel" class="btn">Cancelar</button>
       <button value="save" class="btn primary">Guardar</button>
     </div>
+  </form>
+</dialog>
+
+<!-- Diálogo "Ir a" -->
+<dialog id="gotoDialog" class="dialog small">
+  <form method="dialog" id="gotoForm">
+    <h3 class="goto-title">Ir a</h3>
+    <label class="goto-page">Página
+      <input id="gotoPage" type="number" inputmode="numeric" min="1" step="1">
+      <span id="gotoTotal"></span>
+      <button class="btn primary" id="gotoPageGo" value="page">Ir</button>
+    </label>
+    <div class="goto-list">
+      <button class="btn" value="furthest" id="gotoFurthest">Posición leída más avanzada</button>
+      <button class="btn" value="back" id="gotoBack">Volver</button>
+      <button class="btn" value="cover">Portada</button>
+      <button class="btn" value="toc">Índice de contenidos</button>
+    </div>
+    <div class="dialog-actions"><span class="spacer"></span><button class="btn" value="cancel">Cancelar</button></div>
   </form>
 </dialog>
 
