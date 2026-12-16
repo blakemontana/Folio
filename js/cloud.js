@@ -173,17 +173,30 @@ async function sync({ interactive = false } = {}) {
         merged[id] = R; changedLocal = true;
         continue;
       }
+      // Copia importada a mano después del último cambio en la nube y que no ha avanzado más:
+      // se adopta la posición de la nube aunque ya se haya abierto.
+      const reimport = (L.addedAt || 0) > (R.updatedAt || R.addedAt || 0) &&
+        (L.furthestProgress ?? L.progress ?? 0) <= (R.furthestProgress ?? R.progress ?? 0);
+      // "Lo más avanzado" nunca retrocede por sincronizar: se queda el mayor de los dos lados.
+      const far = (R.furthestProgress ?? -1) > (L.furthestProgress ?? -1) ? R : L;
+      const farF = far.furthestCfi ? { furthestCfi: far.furthestCfi, furthestProgress: far.furthestProgress } : {};
+      Object.assign(R, farF);
+      if (far === R && farF.furthestCfi) {
+        await DB.put('books', { ...L, ...farF });
+        if (open?.id === id) Object.assign(open, farF);
+      }
       // Están en ambos lados: gana el más reciente; los ID de Drive se conservan.
-      const lt = L.updatedAt || L.addedAt || 0, rt = R.updatedAt || R.addedAt || 0;
+      // Un libro recién importado y nunca abierto no le gana a la posición guardada en la nube.
+      const lt = L.updatedAt || (L.lastOpened ? L.addedAt : 0) || 0, rt = R.updatedAt || R.addedAt || 0;
       const fileIds = { fileId: L.reupload ? null : (R.fileId || L.fileId), coverId: R.coverId || L.coverId };
-      if (rt > lt && open?.id !== id) {
+      if ((rt > lt || reimport) && open?.id !== id) {
         // Si otro equipo subió una versión aligerada, se descarta la copia local pesada.
         const replaced = R.optimized && !L.optimized && !L.cloudOnly;
         if (replaced) await DB.del('files', id);
         await DB.put('books', { ...L, ...R, ...fileIds, id, cover: L.cover, cloudOnly: replaced ? true : L.cloudOnly });
         merged[id] = { ...R, ...fileIds }; changedLocal = true;
       } else {
-        merged[id] = { ...pick(L), ...fileIds };
+        merged[id] = { ...pick(L), ...farF, ...fileIds };
         if (fileIds.fileId !== L.fileId || fileIds.coverId !== L.coverId) { await setLocalIds(id, fileIds); }
       }
     }

@@ -288,6 +288,7 @@ async function createRendition(target) {
   rendition.hooks.content.register(onContent);
   rendition.on('relocated', onRelocated);
   jumping = false; prevLocIdx = null;
+  turnsSinceJump = -1;   // al abrir, muestra "Lo más avanzado" si otro equipo llegó más lejos
   rendition.on('selected', onSelected);
   rendition.themes.fontSize(settings.fontSize + '%');
   await rendition.display(target);
@@ -529,6 +530,43 @@ function goFurthest() {
   hideSelMenu();
   jumpTo(meta.furthestCfi);
 }
+function cfiForPage(page) {
+  const n = book?.locations.length();
+  if (!n) return null;
+  const idx = Math.max(0, Math.min(n - 1, Math.ceil((page - 1) * PAGE_CHARS / LOC_CHARS)));
+  return book.locations.cfiFromLocation(idx);
+}
+function openGoto() {
+  if (!rendition || !meta) return;
+  hideSelMenu(); closeDrawer?.(); $('#settings').hidden = true;
+  const dlg = $('#gotoDialog');
+  const hasLocs = book.locations.length() > 0;
+  const cur = hasLocs && currentLocation ? bookPage(currentLocation.start.cfi) : null;
+  const total = hasLocs ? Math.max(1, Math.ceil(book.locations.length() * LOC_CHARS / PAGE_CHARS)) : null;
+  const inp = $('#gotoPage');
+  inp.disabled = $('#gotoPageGo').disabled = !hasLocs;
+  inp.max = total || ''; inp.value = cur ? cur.page : '';
+  $('#gotoTotal').textContent = hasLocs ? `de ${total}` : '(calculando páginas…)';
+  const far = $('#gotoFurthest');
+  far.disabled = !meta.furthestCfi;
+  far.textContent = 'Posición leída más avanzada' + (meta.furthestCfi && pageLabel(meta.furthestCfi) ? ` (${pageLabel(meta.furthestCfi)})` : '');
+  const back = $('#gotoBack');
+  back.hidden = !meta.backCfi || meta.backCfi === currentLocation?.start?.cfi;
+  back.textContent = 'Volver' + (meta.backCfi && pageLabel(meta.backCfi) ? ` a ${pageLabel(meta.backCfi)}` : ' a la posición anterior');
+  dlg.returnValue = '';
+  dlg.onclose = () => {
+    const v = dlg.returnValue;
+    if (v === 'page') {
+      const p = Math.round(+inp.value);
+      if (p >= 1 && total) jumpTo(cfiForPage(Math.min(p, total)));
+    } else if (v === 'furthest') goFurthest();
+    else if (v === 'back') goBack();
+    else if (v === 'cover') jumpTo(book.spine.get(0)?.href);
+    else if (v === 'toc') openDrawer('toc');
+  };
+  dlg.showModal();
+  if (!inp.disabled) { inp.focus(); inp.select(); }
+}
 function pageLabel(cfi) {
   const p = bookPage(cfi);
   return p ? `pág. ${p.page}` : '';
@@ -566,7 +604,16 @@ async function loadLocations() {
     meta.progress = currentLocation.atEnd ? 1 : book.locations.percentageFromCfi(currentLocation.start.cfi);
     prevLocIdx = book.locations.locationFromCfi(currentLocation.start.cfi);
   }
-  if (meta.furthestProgress == null && meta.cfi) { meta.furthestProgress = meta.progress || 0; meta.furthestCfi = meta.cfi; }
+  if (meta.furthestProgress == null) {
+    // Libros leídos antes de que existiera "Lo más avanzado": se estima con lo más lejano entre
+    // la posición guardada, los marcadores y los subrayados.
+    const cands = [meta.cfi, ...(meta.bookmarks || []).map(b => b.cfi), ...(meta.highlights || []).map(h => h.cfi)].filter(Boolean);
+    let best = null, bestP = -1;
+    for (const c of cands) {
+      try { const p = book.locations.percentageFromCfi(c); if (p > bestP) { bestP = p; best = c; } } catch { /* CFI inválido */ }
+    }
+    if (best) { meta.furthestProgress = bestP; meta.furthestCfi = best; }
+  }
   updateReaderInfo();
   saveMeta();
 }
@@ -968,7 +1015,7 @@ function showView(name) {
 function onKey(e) {
   if (!rendition || $('#reader').hidden) return;
   if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
-  if ($('#noteDialog').open || $('#confirmDialog').open) return;
+  if ($('#noteDialog').open || $('#confirmDialog').open || $('#gotoDialog').open) return;
   switch (e.key) {
     case 'ArrowRight': case 'PageDown': case ' ': next(); e.preventDefault?.(); break;
     case 'ArrowLeft': case 'PageUp': prev(); e.preventDefault?.(); break;
@@ -979,6 +1026,7 @@ function onKey(e) {
     case 'b': case 'B': toggleBookmark(); break;
     case 'r': case 'R': case 'Backspace': goBack(); break;
     case 'u': case 'U': goFurthest(); break;
+    case 'g': case 'G': openGoto(); e.preventDefault?.(); break;
     case 'a': case 'A': setUI(true); $('#settings').hidden = !$('#settings').hidden; break;
     case '+': case '=': stepFont(1); break;
     case '-': stepFont(-1); break;
@@ -1049,6 +1097,15 @@ function escRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 function fmtBytes(n) { if (!n) return '0 MB'; return n > 1e9 ? (n / 1e9).toFixed(1) + ' GB' : (n / 1e6).toFixed(1) + ' MB'; }
 function fmtMinutes(sec) { const m = Math.round(sec / 60); return m < 1 ? 'Menos de 1 min' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; }
 
+function showUpdateBanner() {
+  if ($('#updateBanner')) return;
+  const b = document.createElement('button');
+  b.id = 'updateBanner'; b.className = 'update-banner';
+  b.textContent = 'Hay una versión nueva de Folio · Toca para actualizar';
+  b.onclick = () => { saveMeta(); setTimeout(() => location.reload(), 500); };
+  document.body.appendChild(b);
+}
+
 let toastTimer;
 function toast(msg, ms = 2400) {
   const t = $('#toast');
@@ -1096,6 +1153,9 @@ function bind() {
   // Lector: barras
   $('#btnBack').onclick = () => history.back();
   $('#btnToc').onclick = () => openDrawer('toc');
+  $('#btnGoto').onclick = openGoto;
+  $('#btnGotoFoot').onclick = e => { e.stopPropagation(); openGoto(); };
+  $('#gotoPage').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#gotoDialog').close('page'); } });
   $('#btnSearch').onclick = () => openDrawer('search');
   $('#btnNotes').onclick = () => openDrawer('notes');
   $('#btnSettings').onclick = () => { $('#settings').hidden = !$('#settings').hidden; closeDrawer(); };
@@ -1104,7 +1164,7 @@ function bind() {
 
   // Clic en los márgenes (fuera del iframe)
   $('#reader').addEventListener('click', e => {
-    if (e.target.closest('.bar, .drawer, .sheet, .sel-menu, dialog')) return;
+    if (e.target.closest('.bar, .drawer, .sheet, .sel-menu, dialog, .goto-foot')) return;
     if (e.target.id === 'reader' || e.target.id === 'viewer' || e.target.closest('.page-header, .page-footer') || e.target.classList.contains('epub-container')) {
       handleTap(e.clientX);
     }
@@ -1190,7 +1250,16 @@ async function init() {
     });
   }
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js').catch(err => console.warn('SW', err));
+    navigator.serviceWorker.register('sw.js').then(reg => {
+      // La app instalada puede quedar abierta días: busca versión nueva al volver a ella.
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    }).catch(err => console.warn('SW', err));
+    const hadController = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController) return;   // primera instalación, nada que recargar
+      if ($('#reader').hidden) location.reload();
+      else showUpdateBanner();
+    });
   }
 }
 

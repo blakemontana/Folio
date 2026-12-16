@@ -350,3 +350,28 @@ a.btn.primary { color: #fff; }
   box-shadow: 0 2px 10px rgba(0,0,0,.15); cursor: pointer;
 }
 .nav-pill svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Aviso de versión nueva */
+.update-banner {
+  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 1000;
+  padding: 12px 18px; border: 0; border-radius: 999px; font: inherit; font-size: 15px;
+  background: #c2662d; color: #fff; box-shadow: 0 4px 16px rgba(0,0,0,.25); cursor: pointer;
+}
+
+/* "Ir a" */
+.goto-top { padding: 6px 12px; margin-right: 4px; font-size: 14px; }
+.goto-foot {
+  pointer-events: auto; border: 1px solid color-mix(in srgb, var(--page-fg) 25%, transparent);
+  background: transparent; color: inherit; font: inherit; font-size: 12px;
+  padding: 2px 12px; border-radius: 999px; cursor: pointer;
+}
+.goto-foot:hover { background: color-mix(in srgb, var(--page-fg) 8%, transparent); }
+.goto-title { margin: 0 0 12px; font-size: 18px; }
+.goto-page { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.goto-page input { width: 6em; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: inherit; font: inherit; }
+.goto-list { display: flex; flex-direction: column; gap: 8px; }
+.goto-list .btn { text-align: left; }
+.goto-list .btn:disabled { opacity: .45; }
+#footLeft, #footRight { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#footRight { text-align: right; }
+.goto-foot { flex: none; }
