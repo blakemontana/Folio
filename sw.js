@@ -1,7 +1,8 @@
 /* Service worker: guarda la app para usarla sin conexión. Sube VERSION al cambiar archivos. */
-const VERSION = 'folio-v11';
+const VERSION = 'folio-v12';
+// vendor/pdfjs y vendor/foliate-mobi.js (2 MB) no van aquí: se guardan la primera vez que conviertes algo.
 const ASSETS = [
-  './', 'index.html', 'css/app.css', 'js/db.js', 'js/optimize.js', 'js/app.js', 'js/discover.js', 'js/cloud.js',
+  './', 'index.html', 'css/app.css', 'js/db.js', 'js/optimize.js', 'js/convert.js', 'js/app.js', 'js/discover.js', 'js/cloud.js',
   'vendor/epub.min.js', 'vendor/jszip.min.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];

@@ -142,13 +142,23 @@ async function updateStorageInfo(n) {
 
 /* ---------- Importar ---------- */
 async function importFiles(files, { quiet = false } = {}) {
-  const epubs = Array.from(files).filter(f => /\.epub$/i.test(f.name) || f.type === 'application/epub+zip');
-  if (!epubs.length) { if (!quiet) toast('Elige archivos .epub'); return { added: 0 }; }
+  const epubs = [], others = [];
+  for (const f of Array.from(files)) {
+    const kind = await FolioConvert.kindOf(f).catch(() => null);
+    if (kind === 'epub') epubs.push(f); else if (kind) others.push({ file: f, kind });
+  }
+  if (!epubs.length && !others.length) { if (!quiet) toast('Elige archivos EPUB, MOBI o PDF'); return { added: 0 }; }
   let added = 0, dup = 0, failed = 0; const ids = [];
   for (const [i, f] of epubs.entries()) {
     toast(epubs.length > 3 ? `Importando ${i + 1} de ${epubs.length}…` : `Importando ${f.name}…`, 60000);
     try { const r = await importFile(f); if (r) { added++; ids.push(r); } else dup++; }
     catch (err) { console.error(err); failed++; }
+  }
+  if (others.length) {
+    if (!epubs.length) $('#toast').hidden = true;
+    const r = await convertFiles(others);
+    if (!epubs.length) { navigator.storage?.persist?.(); return r; }   // el diálogo ya mostró el resultado
+    added += r.added; dup += r.dup; failed += r.failed; ids.push(...r.ids);
   }
   const parts = [];
   if (added) parts.push(`${added} añadido${added > 1 ? 's' : ''}`);
@@ -160,9 +170,84 @@ async function importFiles(files, { quiet = false } = {}) {
   return { added, dup, failed, ids };
 }
 
-async function importFile(file) {
+/* ---------- Convertir MOBI y PDF ---------- */
+let converting = false;
+async function convertFiles(list) {
+  const res = { added: 0, dup: 0, failed: 0, ids: [] };
+  if (converting) { toast('Espera a que termine la conversión en curso', 4000); return res; }
+  converting = true;
+  const dlg = $('#convertDialog'), results = $('#convResults'), cancel = $('#convCancel');
+  let cancelled = false, lock = null;
+  results.innerHTML = '';
+  $('#convRun').hidden = false;
+  cancel.textContent = 'Cancelar';
+  cancel.onclick = () => { if (converting) { cancelled = true; $('#convStatus').textContent = 'Cancelando…'; } else dlg.close(); };
+  dlg.oncancel = e => { if (converting) { e.preventDefault(); cancel.onclick(); } };
+  dlg.showModal();
+  try { lock = await navigator.wakeLock?.request('screen'); } catch { /* sin permiso: sigue igual */ }
+
+  const row = (title, note, state) => {
+    const li = document.createElement('li');
+    li.className = state;
+    li.innerHTML = `<b>${esc(title)}</b><p>${esc(note)}</p>`;
+    results.append(li);
+    return li;
+  };
+  for (const [i, { file, kind }] of list.entries()) {
+    if (cancelled) break;
+    $('#convTitle').textContent = list.length > 1 ? `Convirtiendo ${i + 1} de ${list.length}` : 'Convirtiendo a EPUB';
+    $('#convName').textContent = file.name;
+    const progress = (p, text) => { $('#convBar').value = p; if (!cancelled) $('#convStatus').textContent = text; };
+    const check = () => { if (cancelled) throw new FolioConvert.Cancelled(); };
+    try {
+      progress(0, 'Leyendo el archivo…');
+      // El id sale del archivo original: convertirlo en el PC y en el celular da el mismo libro al sincronizar.
+      const id = await hashBuffer(await file.arrayBuffer(), file);
+      const existing = await DB.get('books', id);
+      if (existing) {
+        res.dup++;
+        row(existing.title, existing.cloudOnly ? 'Ya estaba en tu biblioteca (en tu Drive): se descarga al abrirlo.' : 'Ya estaba en tu biblioteca.', 'dup');
+        continue;
+      }
+      const r = await FolioConvert.toEpub(file, kind, id, { progress, check });
+      const epub = new File([r.buf], file.name.replace(/\.\w+$/, '') + '.epub', { type: 'application/epub+zip' });
+      await importFile(epub, { id, optimized: kind === 'pdf', ...(r.scan ? { scan: true } : {}) });
+      res.added++; res.ids.push(id);
+      const li = row(r.title, ['Convertido y añadido a tu biblioteca.', ...r.notes].join(' '), 'ok');
+      const act = document.createElement('div');
+      act.className = 'conv-act';
+      const btn = (text, cls, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn small-btn ' + cls; b.textContent = text; b.onclick = fn; act.append(b); };
+      if (!$('#library').hidden) btn('Leer', 'primary', () => { if (converting) return; dlg.close(); openBook(id); });
+      btn('Guardar EPUB', '', () => saveFile(epub));
+      li.append(act);
+    } catch (err) {
+      if (err.cancelled) break;
+      console.error(err);
+      res.failed++;
+      row(file.name, 'No se pudo convertir: ' + (err.message || err), 'fail');
+    }
+  }
+  converting = false;
+  lock?.release?.().catch(() => {});
+  $('#convRun').hidden = true;
+  $('#convTitle').textContent = cancelled ? 'Conversión cancelada' : res.added ? 'Listo' : 'Conversión terminada';
+  cancel.textContent = 'Cerrar';
+  if (cancelled && !results.children.length) { dlg.close(); toast('Conversión cancelada'); }
+  if (!$('#library').hidden) renderLibrary();
+  return res;
+}
+
+function saveFile(file) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file); a.download = file.name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+}
+
+// `converted`: datos extra de un libro que viene del conversor (su id es el del archivo original).
+async function importFile(file, converted = null) {
   let buf = await file.arrayBuffer();
-  const id = await hashBuffer(buf, file);
+  const id = converted?.id || await hashBuffer(buf, file);
   const existing = await DB.get('books', id);
   if (existing && !existing.cloudOnly) return false;
   let optimized = false;
@@ -187,7 +272,7 @@ async function importFile(file) {
   await DB.put('books', {
     id, title: (md.title || file.name.replace(/\.epub$/i, '')).trim(), author: (md.creator || '').trim(),
     language: md.language || '', cover, addedAt: Date.now(), lastOpened: 0,
-    cfi: null, progress: 0, highlights: [], bookmarks: [], size: buf.byteLength, updatedAt: Date.now(), optimized,
+    cfi: null, progress: 0, highlights: [], bookmarks: [], size: buf.byteLength, updatedAt: Date.now(), optimized, ...converted,
   });
   window.FolioCloud?.schedule(3000);
   return id;
@@ -281,7 +366,7 @@ async function createRendition(target) {
     width: '100%', height: '100%',
     flow: scrolled ? 'scrolled-doc' : 'paginated',
     manager: 'default',
-    spread: settings.spread === 'none' ? 'none' : 'auto',
+    spread: settings.spread === 'none' || meta.scan ? 'none' : 'auto',   // páginas escaneadas: de a una
     minSpreadWidth: 960,
     allowScriptedContent: false,
   });
@@ -372,6 +457,7 @@ function readerCss() {
     ${font ? `body, body *:not(code):not(pre):not(kbd):not(samp) { font-family: ${font} !important; }` : ''}
     ${align}
     img, svg, video { max-width: 100% !important; ${settings.theme === 'dark' || settings.theme === 'black' ? 'filter: brightness(.85);' : ''} }
+    ${settings.flow === 'scrolled' ? '.fig img { max-height: none !important; }' : ''}
     ::selection { background: ${HL.yellow}88; }
   `;
 }
@@ -422,17 +508,19 @@ async function rebuildRendition() {
 // cambia con el tamaño de letra, los márgenes ni la pantalla.
 const LOC_CHARS = 1200;
 const PAGE_CHARS = 1800;
+// En un PDF escaneado cada página es una imagen y genera exactamente una posición.
+const pageChars = () => (meta?.scan ? LOC_CHARS : PAGE_CHARS);
 function bookPage(cfi) {
   const n = book?.locations.length();
   if (!n || !cfi) return null;
-  const total = Math.max(1, Math.ceil(n * LOC_CHARS / PAGE_CHARS));
+  const total = Math.max(1, Math.ceil(n * LOC_CHARS / pageChars()));
   const loc = Math.max(0, book.locations.locationFromCfi(cfi));
-  return { page: Math.min(total, Math.floor(loc * LOC_CHARS / PAGE_CHARS) + 1), total };
+  return { page: Math.min(total, Math.floor(loc * LOC_CHARS / pageChars()) + 1), total };
 }
 function pageAtPercent(v) {
   const n = book?.locations.length();
   if (!n) return null;
-  const total = Math.max(1, Math.ceil(n * LOC_CHARS / PAGE_CHARS));
+  const total = Math.max(1, Math.ceil(n * LOC_CHARS / pageChars()));
   return { page: Math.min(total, Math.floor(v * total) + 1), total };
 }
 
@@ -533,7 +621,7 @@ function goFurthest() {
 function cfiForPage(page) {
   const n = book?.locations.length();
   if (!n) return null;
-  const idx = Math.max(0, Math.min(n - 1, Math.ceil((page - 1) * PAGE_CHARS / LOC_CHARS)));
+  const idx = Math.max(0, Math.min(n - 1, Math.ceil((page - 1) * pageChars() / LOC_CHARS)));
   return book.locations.cfiFromLocation(idx);
 }
 function openGoto() {
@@ -542,7 +630,7 @@ function openGoto() {
   const dlg = $('#gotoDialog');
   const hasLocs = book.locations.length() > 0;
   const cur = hasLocs && currentLocation ? bookPage(currentLocation.start.cfi) : null;
-  const total = hasLocs ? Math.max(1, Math.ceil(book.locations.length() * LOC_CHARS / PAGE_CHARS)) : null;
+  const total = hasLocs ? Math.max(1, Math.ceil(book.locations.length() * LOC_CHARS / pageChars())) : null;
   const inp = $('#gotoPage');
   inp.disabled = $('#gotoPageGo').disabled = !hasLocs;
   inp.max = total || ''; inp.value = cur ? cur.page : '';
@@ -1131,6 +1219,8 @@ function bind() {
   // Biblioteca
   $('#btnImport').onclick = () => $('#fileInput').click();
   $$('[data-action="import"]').forEach(b => b.onclick = () => $('#fileInput').click());
+  // Android no reconoce la extensión .mobi y dejaría esos archivos en gris: ahí se elige sin filtro.
+  if (isTouch) $('#fileInput').removeAttribute('accept');
   $('#fileInput').onchange = e => { importFiles(e.target.files); e.target.value = ''; };
   $('#libFilter').oninput = renderLibrary;
   $('#libSort').onchange = () => { localStorage.setItem('folio.sort', $('#libSort').value); renderLibrary(); };
@@ -1241,7 +1331,7 @@ async function init() {
   await renderLibrary();
   setTimeout(optimizeExisting, 4000);
 
-  // Abrir EPUB desde "Abrir con…" (escritorio, Chrome/Edge con la app instalada)
+  // Abrir EPUB, MOBI o PDF desde "Abrir con…" (escritorio, Chrome/Edge con la app instalada)
   if ('launchQueue' in window) {
     launchQueue.setConsumer(async params => {
       if (!params.files?.length) return;

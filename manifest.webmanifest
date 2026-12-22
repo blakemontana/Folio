@@ -15,6 +15,6 @@
     { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
   ],
   "file_handlers": [
-    { "action": "./", "accept": { "application/epub+zip": [".epub"] } }
+    { "action": "./", "accept": { "application/epub+zip": [".epub"], "application/x-mobipocket-ebook": [".mobi", ".azw", ".azw3", ".prc"], "application/pdf": [".pdf"] } }
   ]
 }
