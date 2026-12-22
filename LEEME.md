@@ -13,6 +13,7 @@ Es una app web instalable (PWA) que funciona en PC y en celular. Tus libros, el 
 - **Apariencia**: temas claro, sepia, salvia, oscuro y negro; tamaño de letra, 5 fuentes, interlineado, márgenes, alineación, modo páginas o desplazamiento, y una o dos columnas.
 - **Descubrir libros gratis** (solo fuentes legales): busca en Project Gutenberg, Standard Ebooks, Internet Archive y Open Library. También tiene enlaces a la Biblioteca Pública Digital de Chile, Wikisource y Gutenberg web.
 - **Carpetas conectadas** (Chrome/Edge en PC): conecta tu carpeta *Descargas* y tu *Biblioteca de Calibre*. Folio importa solo los EPUB nuevos cada vez que la abres o vuelves a su ventana.
+- **Convertir MOBI, AZW3 y PDF a EPUB**: añádelos con «Añadir libro», arrastrándolos o con «Abrir con». La conversión ocurre en tu dispositivo, el resultado queda en la biblioteca y puedes guardar el EPUB aparte. Las carpetas conectadas siguen importando solo EPUB, para no llenar la biblioteca con los PDF de Descargas.
 - **Definir**: abre la palabra en el diccionario de la RAE (o en Wiktionary si el libro no está en español). Necesita internet.
 - Funciona **sin conexión** después de la primera carga, siempre que se sirva por http(s).
 
@@ -47,8 +48,10 @@ Solo se publica el código de la app. Tus libros siguen guardados en cada dispos
 - Sin conectar Google Drive, cada dispositivo tiene su propia biblioteca. Con Drive conectado, se sincronizan los libros, el progreso, las notas y los marcadores (ver la guía).
 - iOS puede borrar los datos de una web que no usas durante varias semanas. Si la instalas en la pantalla de inicio, el riesgo baja. Exporta tus notas de vez en cuando.
 - No abre libros con DRM (los de Kindle/Amazon o los que tienen Adobe DRM). Los EPUB de Calibre sin DRM funcionan.
+- **Un PDF no guarda párrafos, solo letras en posiciones.** Folio los reconstruye: las novelas y ensayos suelen quedar bien, pero las tablas, fórmulas y diseños complejos se desordenan, y los dibujos vectoriales no se conservan. Si el PDF es un escaneo sin texto, cada página queda como imagen (Folio no hace OCR).
+- No convierte KFX (el formato nuevo de Kindle) ni PDF con contraseña. La primera conversión necesita internet, y también la primera después de cada actualización de Folio.
 - El diccionario necesita conexión. No hay un diccionario integrado sin conexión.
 
 ## Archivos
-`index.html`, `css/app.css`, `js/app.js` (la lógica), `js/db.js` (el almacenamiento), `js/discover.js` (Descubrir y carpetas), `js/cloud.js` (Google Drive), `ayudante/Codigo.gs` (ayudante de descargas), `sw.js` (el modo offline), `manifest.webmanifest` y `vendor/` (epub.js 0.3.93 y JSZip 3.10.1, licencias BSD y MIT).
+`index.html`, `css/app.css`, `js/app.js` (la lógica), `js/db.js` (el almacenamiento), `js/discover.js` (Descubrir y carpetas), `js/convert.js` (conversión de MOBI y PDF), `js/cloud.js` (Google Drive), `ayudante/Codigo.gs` (ayudante de descargas), `sw.js` (el modo offline), `manifest.webmanifest` y `vendor/` (epub.js 0.3.93 y JSZip 3.10.1, licencias BSD y MIT; foliate-js 1.0.1, MIT; PDF.js 6.5.438, Apache 2.0).
 Si cambias archivos, sube `VERSION` en `sw.js` para que los dispositivos instalados reciban la actualización.

@@ -375,3 +375,13 @@ a.btn.primary { color: #fff; }
 #footLeft, #footRight { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #footRight { text-align: right; }
 .goto-foot { flex: none; }
+
+/* ===== Conversión de MOBI y PDF ===== */
+.conv-name { font-weight: 600; overflow-wrap: anywhere; margin-bottom: 10px; }
+#convBar { width: 100%; height: 8px; accent-color: var(--accent); }
+.conv-results { list-style: none; margin: 0; padding: 0; max-height: 55vh; overflow: auto; }
+.conv-results li { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.conv-results li:first-child { border-top: 0; }
+.conv-results p { margin: 4px 0 0; font-size: 14px; line-height: 1.45; color: var(--muted); }
+.conv-results .fail p { color: #c0392b; }
+.conv-act { display: flex; gap: 8px; margin-top: 10px; }

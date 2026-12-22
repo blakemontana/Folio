@@ -34,8 +34,8 @@
       <button id="btnCloud" class="icon-btn cloud-btn" title="Nube" aria-label="Nube (Google Drive)" data-state="off">
         <svg viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 9.5 4.3 4.3 0 0 0 7 18z"/></svg>
       </button>
-      <button id="btnImport" class="btn primary">+ Añadir EPUB</button>
-      <input id="fileInput" type="file" accept=".epub,application/epub+zip" multiple hidden>
+      <button id="btnImport" class="btn primary">+ Añadir libro</button>
+      <input id="fileInput" type="file" accept=".epub,.mobi,.azw,.azw3,.prc,.pdf,application/epub+zip,application/x-mobipocket-ebook,application/pdf" multiple hidden>
       <input id="folderInput" type="file" webkitdirectory multiple hidden>
     </div>
   </header>
@@ -53,7 +53,7 @@
   </div>
   <div id="folderSheet" class="folder-sheet" hidden>
     <div class="folder-head"><h2>Carpetas conectadas</h2><button class="icon-btn" data-act="close-folders" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-    <p class="muted small">Folio revisa estas carpetas cuando la abres o vuelves a ella e importa los EPUB nuevos. Solo lee los archivos: nunca los modifica ni los sube a internet.</p>
+    <p class="muted small">Folio revisa estas carpetas cuando la abres o vuelves a ella e importa los EPUB nuevos (los MOBI y PDF se añaden a mano, con «Añadir libro»). Solo lee los archivos: nunca los modifica ni los sube a internet.</p>
     <div id="folderList"></div>
     <div class="folder-foot"><button class="btn" data-act="import-folder">Importar una carpeta una sola vez…</button></div>
   </div>
@@ -67,11 +67,11 @@
   <div id="libEmpty" class="empty" hidden>
     <div class="empty-art">📚</div>
     <h2>Tu biblioteca está vacía</h2>
-    <p>Añade archivos <b>.epub</b> desde tu dispositivo. Se guardan solo aquí, sin subirse a ningún servidor.</p>
-    <button class="btn primary big" data-action="import">Añadir EPUB</button>
+    <p>Añade archivos <b>.epub</b>, <b>.mobi</b> o <b>.pdf</b> desde tu dispositivo: los dos últimos se convierten a EPUB. Se guardan solo aquí, sin subirse a ningún servidor.</p>
+    <button class="btn primary big" data-action="import">Añadir libro</button>
     <p class="hint desktop-only">También puedes arrastrar archivos a esta ventana.</p>
   </div>
-  <div id="dropHint" class="drop-hint" hidden>Suelta tus EPUB aquí</div>
+  <div id="dropHint" class="drop-hint" hidden>Suelta tus EPUB, MOBI o PDF aquí</div>
   <footer class="lib-footer"><span id="storageInfo"></span></footer>
 </section>
 
@@ -329,12 +329,25 @@
   </form>
 </dialog>
 
+<!-- Conversión de MOBI y PDF -->
+<dialog id="convertDialog" class="dialog">
+  <h3 id="convTitle" class="goto-title">Convirtiendo a EPUB</h3>
+  <div id="convRun">
+    <div id="convName" class="conv-name"></div>
+    <progress id="convBar" max="1" value="0"></progress>
+    <div id="convStatus" class="muted small" aria-live="polite"></div>
+  </div>
+  <ul id="convResults" class="conv-results"></ul>
+  <div class="dialog-actions"><span class="spacer"></span><button id="convCancel" type="button" class="btn">Cancelar</button></div>
+</dialog>
+
 <div id="toast" class="toast" hidden></div>
 
 <script src="vendor/jszip.min.js"></script>
 <script src="vendor/epub.min.js"></script>
 <script src="js/db.js"></script>
 <script src="js/optimize.js"></script>
+<script src="js/convert.js"></script>
 <script src="js/app.js"></script>
 <script src="js/discover.js"></script>
 <script src="js/cloud.js"></script>
